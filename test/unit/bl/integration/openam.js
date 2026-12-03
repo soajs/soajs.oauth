@@ -66,6 +66,67 @@ describe("Unit test for: openam - integration", () => {
 			done();
 		});
 	});
+	it("test - openamLogin - OpenAM answers an error status", (done) => {
+		soajs.servicesConfig.oauth = {
+			"openam": {
+				"attributesURL": "https://test.com/openam/identity/json/attributes",
+				"attributesMap": [],
+				"timeout": 5000
+			}
+		};
+		nock('https://test.com')
+			.post('/openam/identity/json/attributes')
+			.reply(401, {"code": 401, "reason": "Unauthorized"});
+		
+		driver.login(soajs, {"token": "123456"}, (error) => {
+			assert.equal(error.code, "711");
+			done();
+		});
+	});
+	it("test - openamLogin - OpenAM does not answer in time", (done) => {
+		// a local server that takes the request and never answers
+		let sockets = [];
+		let server = require("http").createServer(() => {
+		});
+		server.on("connection", (socket) => sockets.push(socket));
+		server.listen(0, "127.0.0.1", () => {
+			soajs.servicesConfig.oauth = {
+				"openam": {
+					"attributesURL": "http://127.0.0.1:" + server.address().port + "/openam/identity/json/attributes",
+					"attributesMap": [],
+					"timeout": 50
+				}
+			};
+			driver.login(soajs, {"token": "123456"}, (error) => {
+				assert.equal(error.code, "710");
+				sockets.forEach((socket) => socket.destroy());
+				server.close(() => done());
+			});
+		});
+	});
+	it("test - openamLogin - the token is posted as a form", (done) => {
+		soajs.servicesConfig.oauth = {
+			"openam": {
+				"attributesURL": "https://test.com/openam/identity/json/attributes",
+				"attributesMap": [{"field": 'sn', "mapTo": 'lastName'}],
+				"timeout": 5000
+			}
+		};
+		let sent = null;
+		nock('https://test.com')
+			.post('/openam/identity/json/attributes')
+			.reply(function (uri, body) {
+				sent = {"body": body, "type": this.req.headers['content-type']};
+				return [200, {"attributes": [{"name": 'sn', "values": ['hage']}]}];
+			});
+		
+		driver.login(soajs, {"token": "AQIC5w*AAJ.TSQ="}, (error, record) => {
+			assert.ifError(error);
+			assert.equal(record.lastName, 'hage');
+			assert.deepStrictEqual(sent, {"body": "subjectid=AQIC5w%2AAAJ.TSQ%3D", "type": "application/x-www-form-urlencoded"});
+			done();
+		});
+	});
 	it("test - openamLogin - Error in body.parse", (done) => {
 		soajs.servicesConfig.oauth = {
 			"openam": {
