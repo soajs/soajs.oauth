@@ -47,6 +47,11 @@ describe("Starting OAUTH Unit test", () => {
 		done();
 	});
 	
+	it("Testing lib", (done) => {
+		require('./lib/message.test.js');
+		done();
+	});
+	
 	after((done) => {
 		done();
 	});
