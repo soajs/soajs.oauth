@@ -8,9 +8,45 @@
  * found in the LICENSE file at the root of this repository
  */
 
-const request = require('request');
+/* global fetch, AbortSignal */
 const driverConfig = require('./../../config.js');
 const lib = require("./lib.js");
+
+// the form body request sent: subjectid=<token> encoded as RFC 3986, nothing for an undefined token
+function form(token) {
+	if (token === undefined) {
+		return "";
+	}
+	let value = encodeURIComponent(token === null ? "" : String(token)).replace(/[!'()*]/g, (c) => '%' + c.charCodeAt(0).toString(16).toUpperCase());
+	return "subjectid=" + value;
+}
+
+// POST the token to OpenAM; cb(error, statusCode, body) outside the promise
+function post(url, token, timeout, cb) {
+	let finish = (error, statusCode, body) => process.nextTick(() => cb(error, statusCode, body));
+	let init = {
+		"method": "POST",
+		"headers": {"content-type": "application/x-www-form-urlencoded"},
+		"body": form(token),
+		"redirect": "manual",
+		"signal": AbortSignal.timeout(timeout)
+	};
+	try {
+		fetch(url, init)
+			.then((res) => res.text().then((text) => finish(null, res.status, text)))
+			.catch((error) => {
+				if (error && (error.name === "TimeoutError" || error.name === "AbortError")) {
+					let e = new Error("ETIMEDOUT");
+					e.code = "ETIMEDOUT";
+					return finish(e);
+				}
+				// fetch fails with "fetch failed" and the error of the connection as its cause
+				return finish(error && error.cause ? error.cause : error);
+			});
+	} catch (error) {
+		finish(error);
+	}
+}
 
 let main = {
 	"login": (soajs, data, cb) => {
@@ -28,10 +64,7 @@ let main = {
 		let openamAttributesMap = openam.attributesMap;
 		let openamTimeout = openam.timeout || 10000;
 		
-		request.post(openamAttributesURL, {
-			"form": {"subjectid": token},
-			"timeout": openamTimeout
-		}, (error, response, body) => {
+		post(openamAttributesURL, token, openamTimeout, (error, statusCode, body) => {
 			let userRecord;
 			
 			if (error) {
@@ -39,7 +72,7 @@ let main = {
 				return cb({"code": 710, "msg": driverConfig.errors[710]});
 			}
 			
-			if (!response || response.statusCode !== 200) {
+			if (statusCode !== 200) {
 				soajs.log.error("OpenAM token invalid!");
 				return cb({"code": 711, "msg": driverConfig.errors[711]});
 			}
