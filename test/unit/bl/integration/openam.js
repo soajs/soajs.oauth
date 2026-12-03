@@ -84,22 +84,24 @@ describe("Unit test for: openam - integration", () => {
 		});
 	});
 	it("test - openamLogin - OpenAM does not answer in time", (done) => {
-		soajs.servicesConfig.oauth = {
-			"openam": {
-				"attributesURL": "https://test.com/openam/identity/json/attributes",
-				"attributesMap": [],
-				"timeout": 50
-			}
-		};
-		nock('https://test.com')
-			.post('/openam/identity/json/attributes')
-			.delay(500)
-			.reply(200, {});
-		
-		driver.login(soajs, {"token": "123456"}, (error) => {
-			assert.equal(error.code, "710");
-			nock.cleanAll();
-			done();
+		// a local server that takes the request and never answers
+		let sockets = [];
+		let server = require("http").createServer(() => {
+		});
+		server.on("connection", (socket) => sockets.push(socket));
+		server.listen(0, "127.0.0.1", () => {
+			soajs.servicesConfig.oauth = {
+				"openam": {
+					"attributesURL": "http://127.0.0.1:" + server.address().port + "/openam/identity/json/attributes",
+					"attributesMap": [],
+					"timeout": 50
+				}
+			};
+			driver.login(soajs, {"token": "123456"}, (error) => {
+				assert.equal(error.code, "710");
+				sockets.forEach((socket) => socket.destroy());
+				server.close(() => done());
+			});
 		});
 	});
 	it("test - openamLogin - the token is posted as a form", (done) => {
